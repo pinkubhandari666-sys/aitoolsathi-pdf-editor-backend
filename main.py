@@ -4,7 +4,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-app = FastAPI(title="AIToolSathi PDF Editor Backend Demo", version="0.1.2")
+app = FastAPI(title="AIToolSathi PDF Editor Backend Demo", version="0.1.3")
 origins = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "https://aitoolsathi.in,https://www.aitoolsathi.in").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
                    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"],
@@ -55,7 +55,7 @@ def parse_page_selection(value: str):
 
 @app.get("/")
 def root():
-    return {"service": "AIToolSathi PDF Editor Backend Demo", "status": "ok", "version": "0.1.2",
+    return {"service": "AIToolSathi PDF Editor Backend Demo", "status": "ok", "version": "0.1.3",
             "scope": ["PDF validation/export", "extract pages", "delete pages", "rotate pages"]}
 
 
@@ -153,13 +153,18 @@ async def pdf_pages(file: UploadFile = File(...), operation: str = Form(...),
                 result = doc.tobytes(garbage=3, deflate=True)
             with fitz.open(stream=result, filetype="pdf") as output_check:
                 output_page_count = output_check.page_count
+            expected_page_count = (count - len(selected)) if operation == "delete" else (len(selected) if operation == "extract" else count)
+            if output_page_count != expected_page_count:
+                raise HTTPException(500, f"PDF page-count verification failed: expected {expected_page_count}, got {output_page_count}.")
             headers = {
                 "Content-Disposition": f'attachment; filename="{name}"',
                 "X-Page-Count": str(output_page_count),
                 "X-Input-Page-Count": str(count),
             }
             if operation == "delete":
+                # Keep the existing header as the actual 1-based page numbers deleted.
                 headers["X-Deleted-Pages"] = ",".join(str(n) for n in selected)
+                headers["X-Deleted-Page-Count"] = str(len(selected))
             return Response(result, media_type="application/pdf", headers=headers)
         finally:
             doc.close()
