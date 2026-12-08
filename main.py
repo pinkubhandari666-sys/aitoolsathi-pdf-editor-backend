@@ -23,6 +23,36 @@ def validate_pdf(data: bytes, label="PDF"):
     return data
 
 
+def parse_page_selection(value: str):
+    """Accept Swagger form values like [1], [1,2], 1, or 1,2."""
+    raw = (value or "").strip()
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        # Friendly fallback for a plain comma-separated form value.
+        cleaned = raw.strip().strip("[]")
+        try:
+            parsed = [part.strip() for part in cleaned.split(",") if part.strip()]
+        except Exception as exc:
+            raise HTTPException(400, "Pages must be entered as [1], [1,2], or 1,2.") from exc
+    if not isinstance(parsed, list):
+        parsed = [parsed]
+    normalized = []
+    for item in parsed:
+        if isinstance(item, bool):
+            raise HTTPException(400, "Page numbers must be whole numbers starting from 1.")
+        if isinstance(item, int):
+            number = item
+        elif isinstance(item, str) and item.strip().isdigit():
+            number = int(item.strip())
+        else:
+            raise HTTPException(400, "Pages must contain only whole-number page values, e.g. [1,2].")
+        normalized.append(number)
+    return normalized
+
+
 @app.get("/")
 def root():
     return {"service": "AIToolSathi PDF Editor Backend Demo", "status": "ok", "version": "0.1.0",
@@ -66,12 +96,7 @@ async def pdf_pages(file: UploadFile = File(...), operation: str = Form(...),
     operation = (operation or "").strip().lower()
     if operation not in {"extract", "delete", "rotate"}:
         raise HTTPException(400, "Supported operations are extract, delete and rotate.")
-    try:
-        selected = json.loads(pages or "[]")
-    except Exception as exc:
-        raise HTTPException(400, "Page selection must be valid JSON.") from exc
-    if not isinstance(selected, list) or any(not isinstance(n, int) or isinstance(n, bool) for n in selected):
-        raise HTTPException(400, "Page selection must be a list of 1-based page numbers.")
+    selected = parse_page_selection(pages)
     try:
         doc = fitz.open(stream=raw, filetype="pdf")
         try:
@@ -114,9 +139,11 @@ async def pdf_pages(file: UploadFile = File(...), operation: str = Form(...),
                     name = "extracted-pages.pdf"
             if operation == "rotate":
                 result = doc.tobytes(garbage=3, deflate=True)
+            with fitz.open(stream=result, filetype="pdf") as output_check:
+                output_page_count = output_check.page_count
             return Response(result, media_type="application/pdf", headers={
                 "Content-Disposition": f'attachment; filename="{name}"',
-                "X-Page-Count": str(len(fitz.open(stream=result, filetype="pdf")))})
+                "X-Page-Count": str(output_page_count)})
         finally:
             doc.close()
     except HTTPException:
