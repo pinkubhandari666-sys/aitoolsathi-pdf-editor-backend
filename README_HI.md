@@ -1,28 +1,20 @@
-# AIToolSathi PDF Editor Backend Demo v0.1.0
+# AIToolSathi PDF Editor Backend Demo v0.1.2
 
-यह अलग Render test service है। इसे मुख्य PDF compression backend या OCR backend में merge न करें।
+यह अलग PDF Editor demo backend है। OCR और PDF Compress backend इससे अलग हैं; उन्हें बदलने की जरूरत नहीं है।
 
-## अभी उपलब्ध API
-- `GET /health` — service/dependency check
-- `POST /pdf-editor-export` — browser editor से मिले edited PDF को validate और structurally re-save करता है; pages को image में rasterize नहीं करता
-- `POST /pdf-pages` — `extract`, `delete`, `rotate` operations (1-based page numbers)
+## v0.1.2 में सुधार
+- `pages` को `[1]`, `[1,2]`, `1` या `1,2` रूप में स्वीकार करता है।
+- Delete अब नई PDF बनाता है जिसमें चुने गए पेज छोड़कर बाकी पेज क्रम में रखे जाते हैं।
+- Response headers में `X-Input-Page-Count`, `X-Page-Count` और delete के लिए `X-Deleted-Pages` देता है।
+- Extract, Delete, Rotate और PDF Editor Export endpoints उपलब्ध हैं।
 
-### `/pdf-pages` में pages कैसे भरें
-Swagger (`/docs`) में `pages` एक string field है। इसमें इनमें से कोई format दें:
-- एक page: `[1]` या `1`
-- कई pages: `[1,2]` या `1,2`
-- `rotate` में सभी pages घुमाने हों तो `pages` खाली छोड़ सकते हैं।
-`extract` और `delete` में कम-से-कम एक page देना जरूरी है। Delete करते समय कम-से-कम एक page PDF में बचना चाहिए।
+## Deploy
+GitHub repository के root में `Dockerfile`, `main.py`, `requirements.txt`, `render.yaml` और `README_HI.md` रखें। Render पर deploy करें।
 
-## महत्वपूर्ण सीमा
-PDF Editor का मौजूदा browser UI text/image/crop/adjust edits बनाता है और फिर `/pdf-editor-export` पर भेजता है। यह demo उन visual edits को खुद create नहीं करता। पुराने PDF text को उसी font/layout में बदलने की server-side सुविधा भी इसमें नहीं है। वह अलग engineering task है और scanned PDFs में exact original font recovery की गारंटी नहीं होती।
+## Test
+`/health` पर status `ok` देखें। `/docs` में `/pdf-pages` चुनें। वास्तविक PDF upload करें।
+- Delete: operation `delete`, pages `[1]`, rotation खाली। 3-page PDF में output 2 pages होना चाहिए।
+- Extract: operation `extract`, pages `[2]`, rotation खाली। Output 1 page होना चाहिए।
+- Rotate: operation `rotate`, pages `[1]`, rotation `90`। Output page count input के बराबर होना चाहिए।
 
-## Render पर टेस्ट
-1. इस folder की सभी files नई GitHub repository `aitoolsathi-pdf-editor-backend` के root में upload करें।
-2. Render में New → Blueprint चुनकर repository connect करें।
-3. Deploy के बाद `/health` खोलें; `status: ok` दिखना चाहिए।
-4. `/docs` में `POST /pdf-editor-export` पर test PDF upload करें। PDF response download होकर खुलना चाहिए।
-5. `/pdf-pages` में `extract` या `rotate` test करें। Delete test में कम-से-कम एक page बचना चाहिए।
-
-## Limits
-Demo upload limit 50 MB है। Render Free service idle होने पर sleep कर सकती है। यह अभी production website से connected नहीं है।
+Response headers में `X-Input-Page-Count` और `X-Page-Count` की तुलना करें। Delete test में 3 और 2 दिखना चाहिए।

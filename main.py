@@ -4,7 +4,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-app = FastAPI(title="AIToolSathi PDF Editor Backend Demo", version="0.1.0")
+app = FastAPI(title="AIToolSathi PDF Editor Backend Demo", version="0.1.2")
 origins = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "https://aitoolsathi.in,https://www.aitoolsathi.in").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
                    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"],
@@ -55,7 +55,7 @@ def parse_page_selection(value: str):
 
 @app.get("/")
 def root():
-    return {"service": "AIToolSathi PDF Editor Backend Demo", "status": "ok", "version": "0.1.0",
+    return {"service": "AIToolSathi PDF Editor Backend Demo", "status": "ok", "version": "0.1.2",
             "scope": ["PDF validation/export", "extract pages", "delete pages", "rotate pages"]}
 
 
@@ -124,9 +124,21 @@ async def pdf_pages(file: UploadFile = File(...), operation: str = Form(...),
                 if operation == "delete":
                     if len(selected) >= count:
                         raise HTTPException(400, "At least one page must remain.")
-                    for n in reversed(selected):
-                        doc.delete_page(n - 1)
-                    result = doc.tobytes(garbage=3, deflate=True)
+                    # Build a fresh PDF from the pages that should remain.
+                    # This avoids relying on in-place page deletion and makes
+                    # the output page order/count explicit.
+                    pages_to_keep = [n for n in range(1, count + 1) if n not in set(selected)]
+                    output = fitz.open()
+                    try:
+                        for n in pages_to_keep:
+                            output.insert_pdf(doc, from_page=n - 1, to_page=n - 1)
+                        try:
+                            output.set_metadata(doc.metadata)
+                        except Exception:
+                            pass
+                        result = output.tobytes(garbage=3, deflate=True)
+                    finally:
+                        output.close()
                     name = "pages-deleted.pdf"
                 else:
                     output = fitz.open()
@@ -141,9 +153,14 @@ async def pdf_pages(file: UploadFile = File(...), operation: str = Form(...),
                 result = doc.tobytes(garbage=3, deflate=True)
             with fitz.open(stream=result, filetype="pdf") as output_check:
                 output_page_count = output_check.page_count
-            return Response(result, media_type="application/pdf", headers={
+            headers = {
                 "Content-Disposition": f'attachment; filename="{name}"',
-                "X-Page-Count": str(output_page_count)})
+                "X-Page-Count": str(output_page_count),
+                "X-Input-Page-Count": str(count),
+            }
+            if operation == "delete":
+                headers["X-Deleted-Pages"] = ",".join(str(n) for n in selected)
+            return Response(result, media_type="application/pdf", headers=headers)
         finally:
             doc.close()
     except HTTPException:
